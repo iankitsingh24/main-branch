@@ -1,0 +1,11 @@
+fastapi
+uvicorn[standard]
+sqlalchemy
+python-multipart
+pyodbc
+python-dotenv
+passlib[bcrypt]
+python-jose[cryptography]
+azure-storage-blob
+pydantic
+gunicorn
