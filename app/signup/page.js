@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL;
+console.log("Signup page API_URL:", API_URL);
 
 export default function SignupPage() {
   const [step, setStep] = useState(1); // 1: Email, 2: OTP, 3: Password
@@ -24,10 +25,12 @@ export default function SignupPage() {
     setError("");
     setLoading(true);
     try {
+      console.log("Sending OTP to:", `${API_URL}/api/signup/send-otp`);
       await axios.post(`${API_URL}/api/signup/send-otp`, { Email: email });
       setStep(2);
     } catch (err) {
-      setError(err.response?.data?.detail || "Failed to send OTP!");
+      console.error("Send OTP error:", err.response || err.message);
+      setError(err.response?.data?.detail || err.message || "Failed to send OTP!");
     } finally {
       setLoading(false);
     }
@@ -43,10 +46,12 @@ export default function SignupPage() {
     setError("");
     setLoading(true);
     try {
+      console.log("Verifying OTP at:", `${API_URL}/api/signup/verify-otp`);
       await axios.post(`${API_URL}/api/signup/verify-otp`, { Email: email, OTP: otp });
       setStep(3);
     } catch (err) {
-      setError(err.response?.data?.detail || "Invalid OTP!");
+      console.error("Verify OTP error:", err.response || err.message);
+      setError(err.response?.data?.detail || err.message || "Invalid OTP!");
     } finally {
       setLoading(false);
     }
@@ -78,6 +83,7 @@ export default function SignupPage() {
       formData.append("password", password);
       formData.append("otp", otp);
 
+      console.log("Signup request to:", `${API_URL}/api/signup`);
       await axios.post(`${API_URL}/api/signup`, formData, {
         headers: { "Content-Type": "application/x-www-form-urlencoded" },
       });
@@ -85,7 +91,10 @@ export default function SignupPage() {
       setSuccess("Account created! Redirecting to login...");
       setTimeout(() => router.push("/login"), 2000);
     } catch (err) {
-      setError(err.response?.data?.detail || "Signup failed!");
+      console.error("Signup error full:", err);
+      console.error("Signup error response:", err.response);
+      const msg = err.response?.data?.detail || err.message || "Signup failed!";
+      setError(msg);
     } finally {
       setLoading(false);
     }
