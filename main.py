@@ -120,12 +120,12 @@ CONTAINER_SAS_URL = os.getenv("AZURE_CONTAINER_SAS_URL")
 
 container_client = ContainerClient.from_container_url(CONTAINER_SAS_URL)
 
-from passlib.context import CryptContext
-pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
+import bcrypt as _bcrypt
 def get_password_hash(password):
-   return pwd_context.hash(password[:72])
+   pwd_bytes = password.encode("utf-8")[:72]
+   return _bcrypt.hashpw(pwd_bytes, _bcrypt.gensalt()).decode("utf-8")
 def verify_password(plain_password, hashed_password):
-   return pwd_context.verify(plain_password[:72], hashed_password)
+   return _bcrypt.checkpw(plain_password.encode("utf-8")[:72], hashed_password.encode("utf-8"))
 
 from datetime import datetime, timedelta
 from jose import JWTError, jwt
