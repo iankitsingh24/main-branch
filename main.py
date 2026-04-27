@@ -799,7 +799,9 @@ def signup(email: str = Form(...), password: str = Form(...), otp: str = Form(..
    except HTTPException:
        raise
    except Exception as e:
-       raise HTTPException(status_code=500, detail="Signup failed. Please try again.")
+       import traceback
+       traceback.print_exc()
+       raise HTTPException(status_code=500, detail=f"Signup failed: {str(e)}")
 
 
 class SignupOTPInput(BaseModel):
