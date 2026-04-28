@@ -3,8 +3,9 @@ from dotenv import load_dotenv
 load_dotenv()
 
 from fastapi import FastAPI, Depends
-from fastapi.middleware.cors import CORSMiddleware  # <-- 1. Import karein
-from sqlalchemy.orm import Session
+from fastapi.responses import JSONResponse
+from fastapi.middleware.cors import CORSMiddleware
+from sqlalchemy.orm import Session, joinedload
 from database import get_db, engine
 import models
 
@@ -43,7 +44,7 @@ GMAIL_APP_PASSWORD = os.getenv("GMAIL_APP_PASSWORD")
 STORE_NAME = os.getenv("STORE_NAME", "AnkitStore")
 
 def send_email(to_email: str, subject: str, html_body: str):
-    """Gmail SMTP se email bhejta hai"""
+    """Send email via Gmail SMTP"""
     msg = MIMEMultipart("alternative")
     msg["From"] = f"{STORE_NAME} <{GMAIL_EMAIL}>"
     msg["To"] = to_email
@@ -55,7 +56,7 @@ def send_email(to_email: str, subject: str, html_body: str):
         server.sendmail(GMAIL_EMAIL, to_email, msg.as_string())
 
 def send_email_async(to_email: str, subject: str, html_body: str):
-    """Background thread mein email bhejta hai — API response fast rehta hai"""
+    """Send email in a background thread to keep API response fast"""
     threading.Thread(target=send_email, args=(to_email, subject, html_body), daemon=True).start()
 
 # OTP helper functions (stored in database, survives restarts)
@@ -142,7 +143,7 @@ from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
 
 from jose import JWTError, jwt
 
-# Ye batata hai ki token kahan se uthana hai (Login endpoint se)
+# This tells FastAPI where to get the token from (Login endpoint)
 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="api/login")
 
@@ -152,7 +153,7 @@ def get_current_user(token: str = Depends(oauth2_scheme), db: Session = Depends(
 
         status_code=401,
 
-        detail="Bhai, pehle login karo ya sahi token lao!",
+        detail="Please log in or provide a valid token!",
 
         headers={"WWW-Authenticate": "Bearer"},
 
@@ -160,7 +161,7 @@ def get_current_user(token: str = Depends(oauth2_scheme), db: Session = Depends(
 
     try:
 
-        # Token ko decode karo humari SECRET_KEY use karke
+        # Decode token using our SECRET_KEY
 
         payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
 
@@ -200,15 +201,15 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
 
 app.add_middleware(SecurityHeadersMiddleware)
 
-# 2. CORS setup yahan daalein
+# 2. CORS setup
 app.add_middleware(
    CORSMiddleware,
    allow_origins=os.getenv("CORS_ORIGINS", "http://localhost:3000").split(","),
    allow_credentials=True,
-   allow_methods=["*"],  # GET, POST, PUT, DELETE sab allow honge
+   allow_methods=["*"],  # Allow GET, POST, PUT, DELETE etc.
    allow_headers=["*"],
 )
-# 3. Iske niche aapke purane endpoints honge
+# 3. Your API endpoints below
 @app.get("/")
 def home():
    return {"message": "API is live!"}
@@ -227,14 +228,15 @@ def product_to_dict(product):
 
 @app.get("/api/products")
 def get_products(db: Session = Depends(get_db)):
-   products = db.query(models.Product).all()
-   return [product_to_dict(p) for p in products]
+   products = db.query(models.Product).options(joinedload(models.Product.Variants)).all()
+   data = [product_to_dict(p) for p in products]
+   return JSONResponse(content=data, headers={"Cache-Control": "public, max-age=60, stale-while-revalidate=120"})
 
 @app.get("/api/products/{product_id}")
 def get_product(product_id: int, db: Session = Depends(get_db)):
-   product = db.query(models.Product).filter(models.Product.ID == product_id).first()
+   product = db.query(models.Product).options(joinedload(models.Product.Variants)).filter(models.Product.ID == product_id).first()
    if not product:
-       raise HTTPException(status_code=404, detail="Product nahi mila bhai!")
+       raise HTTPException(status_code=404, detail="Product not found!")
    return product_to_dict(product)
 
 
@@ -264,7 +266,7 @@ async def add_product(
 ):
 
     if not current_user.IsAdmin:
-        raise HTTPException(status_code=403, detail="Sirf Admin hi product add kar sakta hai!")
+        raise HTTPException(status_code=403, detail="Only admins can add products!")
 
     try:
 
@@ -289,7 +291,7 @@ async def add_product(
 
         image_url = blob_client.url
 
-        # 2. SQL mein Entry
+        # 2. Save to database
 
         new_product = models.Product(
 
@@ -325,7 +327,7 @@ async def add_product(
                     db.add(variant)
             db.commit()
 
-        return {"message": f"Welcome {current_user.Email}, product add ho gaya!"}
+        return {"message": f"Product added successfully by {current_user.Email}!"}
 
     except HTTPException:
         raise
@@ -337,13 +339,13 @@ async def add_product(
 def delete_product(product_id: int, db: Session = Depends(get_db), current_user: models.User = Depends(get_current_user)):
 
     if not current_user.IsAdmin:
-        raise HTTPException(status_code=403, detail="Sirf Admin hi product delete kar sakta hai!")
+        raise HTTPException(status_code=403, detail="Only admins can delete products!")
 
     product = db.query(models.Product).filter(models.Product.ID == product_id).first()
 
     if not product:
 
-        raise HTTPException(status_code=404, detail="Nahi mila!")
+        raise HTTPException(status_code=404, detail="Product not found!")
 
     db.delete(product)
 
@@ -354,12 +356,12 @@ def delete_product(product_id: int, db: Session = Depends(get_db), current_user:
 @app.put("/api/products/{product_id}")
 def update_product(product_id: int, name: str = Form(None), price: float = Form(None), db: Session = Depends(get_db), current_user: models.User = Depends(get_current_user)):
    if not current_user.IsAdmin:
-       raise HTTPException(status_code=403, detail="Sirf Admin hi product update kar sakta hai!")
-   # 1. Pehle product ko dhundo
+       raise HTTPException(status_code=403, detail="Only admins can update products!")
+   # 1. Find the product
    product = db.query(models.Product).filter(models.Product.ID == product_id).first()
    if not product:
-       raise HTTPException(status_code=404, detail="Product nahi mila!")
-   # 2. Jo fields bheji gayi hain, unhe update karo (Pandas ke .at[] ya .loc[] ki tarah)
+       raise HTTPException(status_code=404, detail="Product not found!")
+   # 2. Update only the fields that were provided
    if name:
        product.Name = name
    if price:
@@ -367,7 +369,7 @@ def update_product(product_id: int, name: str = Form(None), price: float = Form(
    # 3. Save changes
    db.commit()
    db.refresh(product)
-   return {"message": "Product update ho gaya!", "product": product}
+   return {"message": "Product updated successfully!", "product": product}
 
 
 # --- VARIANT ENDPOINTS ---
@@ -454,6 +456,15 @@ class PlaceOrderInput(BaseModel):
 def place_order(order_input: PlaceOrderInput, db: Session = Depends(get_db), current_user: models.User = Depends(get_current_user)):
     if not order_input.Items:
         raise HTTPException(status_code=400, detail="Cart is empty!")
+
+    # COD only allowed when total >= 500
+    if order_input.PaymentMethod == "COD":
+        quick_total = sum(
+            float(db.query(models.Product).filter(models.Product.ID == i.ProductID).first().BasePrice or 0) * i.Qty
+            for i in order_input.Items
+        )
+        if quick_total < 500:
+            raise HTTPException(status_code=400, detail="Cash on Delivery is only available for orders above ₹500!")
 
     # Server-side price lookup — never trust client prices
     total = 0
@@ -547,7 +558,7 @@ def place_order(order_input: PlaceOrderInput, db: Session = Depends(get_db), cur
     try:
         send_email_async(current_user.Email, f"{STORE_NAME} — Order #{new_order.ID} Placed!", order_html)
     except Exception:
-        pass  # Order toh place ho gaya, email fail hue toh koi nahi
+        pass  # Order placed successfully, email failure is non-critical
 
     return {"message": "Order placed!", "OrderID": new_order.ID}
 
@@ -743,7 +754,7 @@ def update_order_status(order_id: int, body: UpdateOrderStatus, db: Session = De
         if user_email:
             send_email_async(user_email, f"{STORE_NAME} — Order #{order_id} {body.Status}", status_html)
     except Exception:
-        pass  # Status update ho gaya, email fail hue toh koi nahi
+        pass  # Status updated, email failure is non-critical
 
     return {"message": f"Order #{order_id} status updated to {body.Status}"}
 
@@ -784,24 +795,22 @@ def signup(email: str = Form(...), password: str = Form(...), otp: str = Form(..
            raise HTTPException(status_code=400, detail="OTP expired! Request a new one.")
        if not hmac.compare_digest(entry["otp"], otp):
            raise HTTPException(status_code=400, detail="Invalid OTP!")
-       # 2. Check karo ki user pehle se toh nahi hai
+       # 2. Check if user already exists
        db_user = db.query(models.User).filter(models.User.Email == email).first()
        if db_user:
-           raise HTTPException(status_code=400, detail="Email pehle se register hai bhai!")
-       # 3. Password ko "Hash" karo
+           raise HTTPException(status_code=400, detail="This email is already registered!")
+       # 3. Hash the password
        hashed_pwd = get_password_hash(password)
-       # 4. SQL mein save karo
+       # 4. Save to database
        new_user = models.User(Email=email, HashedPassword=hashed_pwd)
        db.add(new_user)
        db.commit()
        delete_otp(db, email, "signup")
-       return {"message": "User created successfully! Ab login kar sakte ho."}
+       return {"message": "Account created successfully! You can now log in."}
    except HTTPException:
        raise
    except Exception as e:
-       import traceback
-       traceback.print_exc()
-       raise HTTPException(status_code=500, detail=f"Signup failed: {str(e)}")
+       raise HTTPException(status_code=500, detail="Signup failed. Please try again.")
 
 
 class SignupOTPInput(BaseModel):
@@ -1046,7 +1055,7 @@ def reset_password(body: ResetPasswordInput, db: Session = Depends(get_db)):
     user.HashedPassword = get_password_hash(body.NewPassword)
     db.commit()
     delete_otp(db, body.Email, "forgot")
-    return {"message": "Password reset successful! Ab login karo."}
+    return {"message": "Password reset successful! You can now log in."}
 
 
 # ===== CONTACT FORM (Email to Admin) =====
@@ -1078,3 +1087,127 @@ def contact_form(body: ContactInput):
     except Exception as e:
         raise HTTPException(status_code=500, detail="Failed to send message. Please try again.")
     return {"message": "Message sent successfully!"}
+
+
+# ===== REVIEWS & RATINGS =====
+class ReviewInput(BaseModel):
+    ProductID: int
+    OrderID: int
+    Rating: int
+    Comment: str = ""
+
+@app.post("/api/reviews")
+def add_review(body: ReviewInput, db: Session = Depends(get_db), current_user: models.User = Depends(get_current_user)):
+    # Validate rating
+    if body.Rating < 1 or body.Rating > 5:
+        raise HTTPException(status_code=400, detail="Rating must be between 1 and 5!")
+    # Validate comment length
+    if len(body.Comment) > 1000:
+        raise HTTPException(status_code=400, detail="Comment too long! Max 1000 characters.")
+    # Check order belongs to user and is delivered
+    order = db.query(models.Order).filter(
+        models.Order.ID == body.OrderID,
+        models.Order.UserID == current_user.ID
+    ).first()
+    if not order:
+        raise HTTPException(status_code=404, detail="Order not found!")
+    if order.Status not in ("Delivered", "Return Requested", "Returned"):
+        raise HTTPException(status_code=400, detail="You can only review delivered orders!")
+    # Check product was in this order
+    order_item = next((i for i in order.Items if i.ProductID == body.ProductID), None)
+    if not order_item:
+        raise HTTPException(status_code=400, detail="This product was not in your order!")
+    # Check duplicate review
+    existing = db.query(models.Review).filter(
+        models.Review.UserID == current_user.ID,
+        models.Review.ProductID == body.ProductID,
+        models.Review.OrderID == body.OrderID
+    ).first()
+    if existing:
+        raise HTTPException(status_code=400, detail="You already reviewed this product for this order!")
+    new_review = models.Review(
+        UserID=current_user.ID,
+        ProductID=body.ProductID,
+        OrderID=body.OrderID,
+        Rating=body.Rating,
+        Comment=html_escape(body.Comment),
+    )
+    db.add(new_review)
+    db.commit()
+    db.refresh(new_review)
+    return {"message": "Review submitted!", "ID": new_review.ID}
+
+@app.get("/api/products/{product_id}/reviews")
+def get_product_reviews(product_id: int, db: Session = Depends(get_db)):
+    reviews = db.query(models.Review).filter(models.Review.ProductID == product_id).order_by(models.Review.CreatedAt.desc()).all()
+    return [{
+        "ID": r.ID,
+        "Rating": r.Rating,
+        "Comment": r.Comment,
+        "CreatedAt": str(r.CreatedAt),
+        "UserName": r.User.FullName or r.User.Email.split("@")[0] if r.User else "Anonymous",
+    } for r in reviews]
+
+@app.get("/api/orders/{order_id}/reviews")
+def get_order_reviews(order_id: int, db: Session = Depends(get_db), current_user: models.User = Depends(get_current_user)):
+    order = db.query(models.Order).filter(models.Order.ID == order_id, models.Order.UserID == current_user.ID).first()
+    if not order:
+        raise HTTPException(status_code=404, detail="Order not found!")
+    reviews = db.query(models.Review).filter(models.Review.OrderID == order_id, models.Review.UserID == current_user.ID).all()
+    return [{
+        "ID": r.ID,
+        "ProductID": r.ProductID,
+        "Rating": r.Rating,
+        "Comment": r.Comment,
+    } for r in reviews]
+
+
+# ===== WISHLIST =====
+class WishlistInput(BaseModel):
+    ProductID: int
+
+@app.get("/api/wishlist")
+def get_wishlist(db: Session = Depends(get_db), current_user: models.User = Depends(get_current_user)):
+    items = db.query(models.Wishlist).filter(models.Wishlist.UserID == current_user.ID).order_by(models.Wishlist.CreatedAt.desc()).all()
+    result = []
+    for w in items:
+        p = w.Product
+        if p:
+            result.append({
+                "ID": w.ID,
+                "ProductID": p.ID,
+                "Name": p.Name,
+                "BasePrice": float(p.BasePrice) if p.BasePrice else 0,
+                "Category": p.Category,
+                "ThumbnailURL": p.ThumbnailURL,
+                "CreatedAt": str(w.CreatedAt),
+            })
+    return result
+
+@app.post("/api/wishlist")
+def add_to_wishlist(body: WishlistInput, db: Session = Depends(get_db), current_user: models.User = Depends(get_current_user)):
+    product = db.query(models.Product).filter(models.Product.ID == body.ProductID).first()
+    if not product:
+        raise HTTPException(status_code=404, detail="Product not found!")
+    existing = db.query(models.Wishlist).filter(
+        models.Wishlist.UserID == current_user.ID,
+        models.Wishlist.ProductID == body.ProductID
+    ).first()
+    if existing:
+        raise HTTPException(status_code=400, detail="Already in your wishlist!")
+    new_item = models.Wishlist(UserID=current_user.ID, ProductID=body.ProductID)
+    db.add(new_item)
+    db.commit()
+    return {"message": "Added to wishlist!"}
+
+@app.delete("/api/wishlist/{product_id}")
+def remove_from_wishlist(product_id: int, db: Session = Depends(get_db), current_user: models.User = Depends(get_current_user)):
+    item = db.query(models.Wishlist).filter(
+        models.Wishlist.UserID == current_user.ID,
+        models.Wishlist.ProductID == product_id
+    ).first()
+    if not item:
+        raise HTTPException(status_code=404, detail="Not found in wishlist!")
+    db.delete(item)
+    db.commit()
+    return {"message": "Removed from wishlist!"}

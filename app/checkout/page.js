@@ -56,10 +56,17 @@ export default function CheckoutPage() {
   const [city, setCity] = useState("");
   const [state, setState] = useState("");
   const [pincode, setPincode] = useState("");
-  const [paymentMethod, setPaymentMethod] = useState("COD");
+  const [paymentMethod, setPaymentMethod] = useState("UPI");
+
+  // Auto-select COD only if total >= 500
+  useEffect(() => {
+    if (totalPrice >= 500) setPaymentMethod("COD");
+    else setPaymentMethod("UPI");
+  }, [totalPrice]);
   const [paymentRef, setPaymentRef] = useState("");
   const [placing, setPlacing] = useState(false);
   const [error, setError] = useState("");
+  const [codPopup, setCodPopup] = useState(false);
   const [savedAddresses, setSavedAddresses] = useState([]);
 
   useEffect(() => {
@@ -272,17 +279,30 @@ export default function CheckoutPage() {
               <div className="space-y-3">
                 {/* COD Option */}
                 <label
-                  className={`flex items-center gap-4 p-4 border-2 rounded-xl cursor-pointer transition-colors ${
-                    paymentMethod === "COD"
-                      ? "border-purple-500 bg-purple-50"
-                      : "border-gray-200 hover:border-gray-300"
+                  className={`flex items-center gap-4 p-4 border-2 rounded-xl transition-colors ${
+                    totalPrice < 500
+                      ? "border-gray-200 bg-gray-50 opacity-60 cursor-not-allowed"
+                      : paymentMethod === "COD"
+                      ? "border-purple-500 bg-purple-50 cursor-pointer"
+                      : "border-gray-200 hover:border-gray-300 cursor-pointer"
                   }`}
-                  onClick={() => setPaymentMethod("COD")}
+                  onClick={() => {
+                    if (totalPrice < 500) {
+                      setCodPopup(true);
+                      setTimeout(() => setCodPopup(false), 3000);
+                    } else {
+                      setPaymentMethod("COD");
+                    }
+                  }}
                 >
-                  <input type="radio" name="payment" value="COD" checked={paymentMethod === "COD"} onChange={() => setPaymentMethod("COD")} className="w-5 h-5 text-purple-600" />
+                  <input type="radio" name="payment" value="COD" checked={paymentMethod === "COD"} onChange={() => totalPrice >= 500 && setPaymentMethod("COD")} disabled={totalPrice < 500} className="w-5 h-5 text-purple-600" />
                   <div>
-                    <p className="font-semibold text-gray-900">Cash on Delivery (COD)</p>
-                    <p className="text-xs text-gray-500">Pay when your order is delivered to your doorstep</p>
+                    <p className={`font-semibold ${totalPrice < 500 ? "text-gray-400" : "text-gray-900"}`}>Cash on Delivery (COD)</p>
+                    <p className="text-xs text-gray-500">
+                      {totalPrice < 500
+                        ? "COD available on orders above ₹500"
+                        : "Pay when your order is delivered to your doorstep"}
+                    </p>
                   </div>
                   <span className="ml-auto text-2xl">💵</span>
                 </label>
@@ -333,12 +353,12 @@ export default function CheckoutPage() {
                           placeholder="Enter 12-digit UTR number"
                           className="w-full px-4 py-3 rounded-lg border border-gray-300 focus:ring-2 focus:ring-purple-500 focus:border-transparent outline-none text-center font-mono tracking-wider"
                         />
-                        <p className="text-xs text-gray-400 mt-1">Payment ke baad apne UPI app mein jaake Transaction ID / UTR number copy karo</p>
+                        <p className="text-xs text-gray-400 mt-1">After payment, open your UPI app and copy the Transaction ID / UTR number</p>
                       </div>
 
                       <div className="mt-4 p-3 bg-yellow-50 border border-yellow-200 rounded-lg">
                         <p className="text-xs text-yellow-800">
-                          <span className="font-bold">⚠️ Important:</span> QR scan karke payment karo, UTR number dalo, phir "Place Order" button dabao. Admin payment verify karega aur order confirm karega.
+                          <span className="font-bold">⚠️ Important:</span> Scan the QR code to pay, enter the UTR number, then click "Place Order". Admin will verify the payment and confirm your order.
                         </p>
                       </div>
                     </div>
@@ -382,6 +402,20 @@ export default function CheckoutPage() {
           </div>
         </div>
       </form>
+
+      {/* COD Not Available Popup */}
+      {codPopup && (
+        <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 animate-[slideUp_0.3s_ease-out]">
+          <div className="bg-gray-900 text-white px-5 py-3.5 rounded-xl shadow-2xl flex items-center gap-3 max-w-md">
+            <span className="text-yellow-400 text-lg">⚠️</span>
+            <div>
+              <p className="text-sm font-medium">Cash on Delivery is not available</p>
+              <p className="text-xs text-gray-400 mt-0.5">COD is only available for orders above ₹500. Please use UPI or add more items to your cart.</p>
+            </div>
+            <button onClick={() => setCodPopup(false)} className="text-gray-500 hover:text-white text-sm ml-2">✕</button>
+          </div>
+        </div>
+      )}
     </main>
   );
 }

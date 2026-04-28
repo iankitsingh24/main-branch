@@ -18,6 +18,11 @@ export default function OrdersPage() {
   const [loading, setLoading] = useState(true);
   const [cancellingId, setCancellingId] = useState(null);
   const [returningId, setReturningId] = useState(null);
+  const [reviewModal, setReviewModal] = useState(null); // { orderId, productId, productName }
+  const [reviewRating, setReviewRating] = useState(0);
+  const [reviewComment, setReviewComment] = useState("");
+  const [reviewSubmitting, setReviewSubmitting] = useState(false);
+  const [reviewedItems, setReviewedItems] = useState({}); // { "orderId-productId": true }
 
   useEffect(() => {
     if (authLoading) return;
@@ -34,10 +39,46 @@ export default function OrdersPage() {
         headers: { Authorization: `Bearer ${token}` },
       });
       setOrders(res.data);
+      // Fetch existing reviews for delivered orders
+      const reviewed = {};
+      for (const order of res.data) {
+        if (["Delivered", "Return Requested", "Returned"].includes(order.Status)) {
+          try {
+            const revRes = await axios.get(`${API_URL}/api/orders/${order.ID}/reviews`, {
+              headers: { Authorization: `Bearer ${token}` },
+            });
+            revRes.data.forEach((r) => {
+              reviewed[`${order.ID}-${r.ProductID}`] = true;
+            });
+          } catch {}
+        }
+      }
+      setReviewedItems(reviewed);
     } catch (err) {
       console.error("Failed to fetch orders:", err.response?.status, err.response?.data || err.message);
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleSubmitReview = async () => {
+    if (!reviewModal || reviewRating < 1) return;
+    setReviewSubmitting(true);
+    try {
+      await axios.post(`${API_URL}/api/reviews`, {
+        ProductID: reviewModal.productId,
+        OrderID: reviewModal.orderId,
+        Rating: reviewRating,
+        Comment: reviewComment.trim(),
+      }, { headers: { Authorization: `Bearer ${token}` } });
+      setReviewedItems((prev) => ({ ...prev, [`${reviewModal.orderId}-${reviewModal.productId}`]: true }));
+      setReviewModal(null);
+      setReviewRating(0);
+      setReviewComment("");
+    } catch (err) {
+      alert(err.response?.data?.detail || "Failed to submit review");
+    } finally {
+      setReviewSubmitting(false);
     }
   };
 
@@ -155,7 +196,7 @@ export default function OrdersPage() {
               {/* Payment Pending Info */}
               {order.Status === "Payment Pending" && (
                 <div className="px-6 py-3 border-b border-gray-100 bg-amber-50">
-                  <p className="text-sm text-amber-700">⏳ <span className="font-semibold">Payment verification pending.</span> Admin aapka UPI payment verify karega, phir order confirm hoga.</p>
+                  <p className="text-sm text-amber-700">⏳ <span className="font-semibold">Payment verification pending.</span> Admin will verify your UPI payment and then confirm your order.</p>
                 </div>
               )}
 
@@ -221,12 +262,84 @@ export default function OrdersPage() {
                     <div className="text-right text-sm">
                       <p className="text-gray-500">Qty: {item.Qty}</p>
                       <p className="font-bold text-gray-900">₹{(Number(item.Price) * item.Qty).toLocaleString("en-IN")}</p>
+                      {["Delivered", "Return Requested", "Returned"].includes(order.Status) && (
+                        reviewedItems[`${order.ID}-${item.ProductID}`] ? (
+                          <span className="text-xs text-green-600 font-medium">✓ Reviewed</span>
+                        ) : (
+                          <button
+                            onClick={() => {
+                              setReviewModal({ orderId: order.ID, productId: item.ProductID, productName: item.ProductName });
+                              setReviewRating(0);
+                              setReviewComment("");
+                            }}
+                            className="text-xs text-purple-600 font-semibold hover:text-purple-800 mt-1"
+                          >
+                            ⭐ Rate & Review
+                          </button>
+                        )
+                      )}
                     </div>
                   </div>
                 ))}
               </div>
             </div>
           ))}
+        </div>
+      )}
+
+      {/* Review Modal */}
+      {reviewModal && (
+        <div className="fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl shadow-2xl max-w-md w-full p-6">
+            <h3 className="text-lg font-bold text-gray-900 mb-1">Rate & Review</h3>
+            <p className="text-sm text-gray-500 mb-4">{reviewModal.productName}</p>
+
+            {/* Star Rating */}
+            <div className="flex gap-1 mb-4">
+              {[1, 2, 3, 4, 5].map((star) => (
+                <button
+                  key={star}
+                  onClick={() => setReviewRating(star)}
+                  className="text-3xl transition-transform hover:scale-110"
+                >
+                  {star <= reviewRating ? "⭐" : "☆"}
+                </button>
+              ))}
+              {reviewRating > 0 && (
+                <span className="ml-2 text-sm text-gray-500 self-center">
+                  {["", "Poor", "Fair", "Good", "Very Good", "Excellent"][reviewRating]}
+                </span>
+              )}
+            </div>
+
+            {/* Comment */}
+            <textarea
+              value={reviewComment}
+              onChange={(e) => setReviewComment(e.target.value)}
+              placeholder="Write your review (optional)..."
+              maxLength={1000}
+              rows={3}
+              className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-purple-200 focus:border-purple-500 outline-none resize-none"
+            />
+            <p className="text-xs text-gray-400 mt-1 text-right">{reviewComment.length}/1000</p>
+
+            {/* Actions */}
+            <div className="flex gap-3 mt-4">
+              <button
+                onClick={() => setReviewModal(null)}
+                className="flex-1 px-4 py-2 border border-gray-300 rounded-lg text-sm font-medium text-gray-700 hover:bg-gray-50"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={handleSubmitReview}
+                disabled={reviewRating < 1 || reviewSubmitting}
+                className="flex-1 px-4 py-2 bg-purple-600 text-white rounded-lg text-sm font-semibold hover:bg-purple-700 disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                {reviewSubmitting ? "Submitting..." : "Submit Review"}
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </main>

@@ -3,12 +3,14 @@
 import { useCart } from "../../context/CartContext";
 import { useAuth } from "../../context/AuthContext";
 import { useRouter } from "next/navigation";
+import { useState } from "react";
 import Link from "next/link";
 
 export default function CartPage() {
   const { cart, removeFromCart, updateQty, clearCart, totalItems, totalPrice } = useCart();
   const { token } = useAuth();
   const router = useRouter();
+  const [codWarning, setCodWarning] = useState(false);
 
   if (cart.length === 0) {
     return (
@@ -139,6 +141,14 @@ export default function CartPage() {
               if (!token) {
                 router.push("/login");
               } else {
+                if (totalPrice < 500) {
+                  setCodWarning(true);
+                  setTimeout(() => {
+                    setCodWarning(false);
+                    router.push("/checkout");
+                  }, 3000);
+                  return;
+                }
                 router.push("/checkout");
               }
             }}
@@ -155,6 +165,26 @@ export default function CartPage() {
           </Link>
         </div>
       </div>
+
+      {/* COD Warning Popup */}
+      {codWarning && (
+        <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 animate-[slideUp_0.3s_ease-out]">
+          <div className="bg-gray-900 text-white px-5 py-3.5 rounded-xl shadow-2xl flex items-center gap-3 max-w-md">
+            <span className="text-yellow-400 text-lg">💡</span>
+            <div>
+              <p className="text-sm font-medium">Cash on Delivery not available</p>
+              <p className="text-xs text-gray-400 mt-0.5">Orders below ₹500 can only be paid via UPI. Add more items to unlock COD.</p>
+            </div>
+            <button
+              onClick={() => { setCodWarning(false); router.push("/checkout"); }}
+              className="bg-purple-600 text-white text-xs font-semibold px-4 py-2 rounded-lg hover:bg-purple-700 transition-colors whitespace-nowrap"
+            >
+              Continue →
+            </button>
+            <button onClick={() => setCodWarning(false)} className="text-gray-500 hover:text-white text-sm ml-1">✕</button>
+          </div>
+        </div>
+      )}
     </main>
   );
 }

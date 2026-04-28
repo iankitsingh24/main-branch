@@ -4,7 +4,9 @@ import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import axios from "axios";
 import Link from "next/link";
+import Image from "next/image";
 import { useCart } from "../../../context/CartContext";
+import { useAuth } from "../../../context/AuthContext";
 import { useRouter } from "next/navigation";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL;
@@ -14,10 +16,14 @@ export default function ProductDetail() {
   const [product, setProduct] = useState(null);
   const [loading, setLoading] = useState(true);
   const { addToCart, removeFromCart, cart } = useCart();
+  const { token } = useAuth();
   const [removed, setRemoved] = useState(false);
   const [cartToast, setCartToast] = useState(false);
   const [selectedSize, setSelectedSize] = useState("");
   const router = useRouter();
+  const [reviews, setReviews] = useState([]);
+  const [reviewsLoading, setReviewsLoading] = useState(true);
+  const [isWishlisted, setIsWishlisted] = useState(false);
 
   const variants = product?.Variants || [];
   const availableSizes = [...new Set(variants.map((v) => v.Size))];
@@ -35,7 +41,35 @@ export default function ProductDetail() {
         setLoading(false);
       })
       .catch(() => setLoading(false));
+    axios
+      .get(`${API_URL}/api/products/${id}/reviews`)
+      .then((res) => setReviews(res.data))
+      .catch(() => {})
+      .finally(() => setReviewsLoading(false));
   }, [id]);
+
+  // Check if product is in wishlist
+  useEffect(() => {
+    if (!token || !id) return;
+    axios.get(`${API_URL}/api/wishlist`, { headers: { Authorization: `Bearer ${token}` } })
+      .then((res) => {
+        setIsWishlisted(res.data.some((w) => w.ProductID === Number(id)));
+      })
+      .catch(() => {});
+  }, [token, id]);
+
+  const toggleWishlist = async () => {
+    if (!token) { router.push("/login"); return; }
+    try {
+      if (isWishlisted) {
+        await axios.delete(`${API_URL}/api/wishlist/${id}`, { headers: { Authorization: `Bearer ${token}` } });
+        setIsWishlisted(false);
+      } else {
+        await axios.post(`${API_URL}/api/wishlist`, { ProductID: Number(id) }, { headers: { Authorization: `Bearer ${token}` } });
+        setIsWishlisted(true);
+      }
+    } catch {}
+  };
 
   if (loading) {
     return (
@@ -64,11 +98,14 @@ export default function ProductDetail() {
 
       <div className="mt-6 grid md:grid-cols-2 gap-10">
         {/* Image */}
-        <div className="rounded-2xl overflow-hidden bg-gray-100">
-          <img
+        <div className="rounded-2xl overflow-hidden bg-gray-100 relative aspect-square">
+          <Image
             src={product.ThumbnailURL}
             alt={product.Name}
-            className="w-full h-full object-cover"
+            fill
+            sizes="(max-width: 768px) 100vw, 50vw"
+            className="object-cover"
+            priority
           />
         </div>
 
@@ -77,11 +114,29 @@ export default function ProductDetail() {
           <span className="text-sm font-semibold text-purple-600 uppercase tracking-wider">
             {product.Category}
           </span>
-          <h1 className="mt-2 text-3xl font-bold text-gray-900">{product.Name}</h1>
-          <p className="mt-4 text-gray-500 leading-relaxed">{product.Description}</p>
+          <div className="flex items-start justify-between gap-4">
+            <h1 className="mt-2 text-3xl font-bold text-gray-900">{product.Name}</h1>
+            <button
+              onClick={toggleWishlist}
+              className="mt-2 w-10 h-10 rounded-full bg-gray-100 hover:bg-red-50 flex items-center justify-center transition-colors flex-shrink-0"
+              title={isWishlisted ? "Remove from Wishlist" : "Add to Wishlist"}
+            >
+              <span className="text-xl">{isWishlisted ? "❤️" : "🤍"}</span>
+            </button>
+          </div>
           <p className="mt-6 text-4xl font-extrabold text-gray-900">
             ₹{Number(product.BasePrice).toLocaleString("en-IN")}
           </p>
+
+          {/* Product Description */}
+          {product.Description && (
+            <div className="mt-6 bg-gray-50 rounded-xl p-5 border border-gray-100">
+              <h3 className="text-sm font-bold text-gray-900 uppercase tracking-wider mb-2 flex items-center gap-2">
+                📋 Product Details
+              </h3>
+              <p className="text-sm text-gray-600 leading-relaxed whitespace-pre-line">{product.Description}</p>
+            </div>
+          )}
 
           {/* Size Selector */}
           {availableSizes.length > 0 && (
@@ -158,6 +213,48 @@ export default function ProductDetail() {
             </button>
           )}
         </div>
+      </div>
+
+      {/* Reviews Section */}
+      <div className="mt-12 border-t border-gray-200 pt-8">
+        <h2 className="text-xl font-bold text-gray-900 mb-6 flex items-center gap-2">
+          ⭐ Customer Reviews
+          {reviews.length > 0 && (
+            <span className="text-sm font-normal text-gray-500">
+              ({reviews.length} {reviews.length === 1 ? "review" : "reviews"} · Avg {(reviews.reduce((s, r) => s + r.Rating, 0) / reviews.length).toFixed(1)}★)
+            </span>
+          )}
+        </h2>
+
+        {reviewsLoading ? (
+          <p className="text-gray-400 text-sm">Loading reviews...</p>
+        ) : reviews.length === 0 ? (
+          <p className="text-gray-400 text-sm">No reviews yet. Be the first to review after purchasing!</p>
+        ) : (
+          <div className="space-y-4">
+            {reviews.map((r) => (
+              <div key={r.ID} className="bg-gray-50 rounded-xl p-4 border border-gray-100">
+                <div className="flex items-center justify-between mb-2">
+                  <div className="flex items-center gap-2">
+                    <div className="w-8 h-8 rounded-full bg-purple-600 flex items-center justify-center text-white text-xs font-bold">
+                      {r.UserName?.[0]?.toUpperCase() || "U"}
+                    </div>
+                    <span className="font-semibold text-sm text-gray-900">{r.UserName}</span>
+                  </div>
+                  <span className="text-xs text-gray-400">
+                    {new Date(r.CreatedAt).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })}
+                  </span>
+                </div>
+                <div className="flex items-center gap-1 mb-2">
+                  {[1, 2, 3, 4, 5].map((s) => (
+                    <span key={s} className="text-sm">{s <= r.Rating ? "⭐" : "☆"}</span>
+                  ))}
+                </div>
+                {r.Comment && <p className="text-sm text-gray-700">{r.Comment}</p>}
+              </div>
+            ))}
+          </div>
+        )}
       </div>
 
       {/* Cart Toast Notification */}

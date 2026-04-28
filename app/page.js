@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import axios from "axios";
 import Link from "next/link";
+import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { useCart } from "../context/CartContext";
 import { useAuth } from "../context/AuthContext";
@@ -18,9 +19,10 @@ export default function Home() {
   const [selectedGender, setSelectedGender] = useState("All");
   const [priceFilter, setPriceFilter] = useState("All");
   const { addToCart, removeFromCart, cart } = useCart();
-  const { isAdmin } = useAuth();
+  const { isAdmin, token } = useAuth();
   const [removedId, setRemovedId] = useState(null);
   const [cartToast, setCartToast] = useState(false);
+  const [wishlist, setWishlist] = useState([]);
   const router = useRouter();
 
   const handleAddToCart = (product) => {
@@ -37,10 +39,34 @@ export default function Home() {
         setLoading(false);
       })
       .catch((err) => {
-        setError("Products load nahi ho paye. Backend chal raha hai?");
+        console.error("Products fetch error:", err.response?.data || err.message);
+        setError("Unable to load products. Please try again later.");
         setLoading(false);
       });
   }, []);
+
+  // Fetch wishlist if logged in
+  useEffect(() => {
+    if (!token) return;
+    axios.get(`${API_URL}/api/wishlist`, { headers: { Authorization: `Bearer ${token}` } })
+      .then((res) => setWishlist(res.data.map((w) => w.ProductID)))
+      .catch(() => {});
+  }, [token]);
+
+  const toggleWishlist = async (productId) => {
+    if (!token) { router.push("/login"); return; }
+    if (wishlist.includes(productId)) {
+      try {
+        await axios.delete(`${API_URL}/api/wishlist/${productId}`, { headers: { Authorization: `Bearer ${token}` } });
+        setWishlist((prev) => prev.filter((id) => id !== productId));
+      } catch {}
+    } else {
+      try {
+        await axios.post(`${API_URL}/api/wishlist`, { ProductID: productId }, { headers: { Authorization: `Bearer ${token}` } });
+        setWishlist((prev) => [...prev, productId]);
+      } catch {}
+    }
+  };
 
   // Get unique categories (filtered by selected gender)
   const categories = ["All", ...new Set(
@@ -265,12 +291,24 @@ export default function Home() {
                 className={`group bg-white rounded-lg hover:shadow-md transition-shadow duration-200 overflow-hidden border border-gray-100 ${isOutOfStock ? "opacity-75" : ""}`}
               >
                 {/* Product Image */}
+                <div className="relative">
+                  {/* Wishlist Heart */}
+                  <button
+                    onClick={(e) => { e.preventDefault(); toggleWishlist(product.ID); }}
+                    className="absolute top-2 right-2 z-10 w-8 h-8 rounded-full bg-white/90 shadow flex items-center justify-center hover:scale-110 transition-transform"
+                    title={wishlist.includes(product.ID) ? "Remove from Wishlist" : "Add to Wishlist"}
+                  >
+                    <span className="text-sm">{wishlist.includes(product.ID) ? "❤️" : "🤍"}</span>
+                  </button>
                 <Link href={`/products/${product.ID}`}>
                   <div className="aspect-square overflow-hidden bg-white p-4 relative">
-                    <img
+                    <Image
                       src={product.ThumbnailURL}
                       alt={product.Name}
-                      className={`w-full h-full object-contain transition-transform duration-300 ${isOutOfStock ? "grayscale" : "group-hover:scale-110"}`}
+                      fill
+                      sizes="(max-width: 640px) 50vw, (max-width: 768px) 33vw, 20vw"
+                      className={`object-contain transition-transform duration-300 ${isOutOfStock ? "grayscale" : "group-hover:scale-110"}`}
+                      loading="lazy"
                     />
                     {isOutOfStock && (
                       <div className="absolute inset-0 bg-black/30 flex items-center justify-center rounded">
@@ -282,6 +320,7 @@ export default function Home() {
                     )}
                   </div>
                 </Link>
+                </div>
 
                 {/* Product Info - Flipkart style */}
                 <div className="p-3 border-t border-gray-50">

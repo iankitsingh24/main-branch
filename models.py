@@ -100,3 +100,27 @@ class RateLimitEntry(Base):
    ID = Column(Integer, primary_key=True, index=True)
    Key = Column(String(255), nullable=False, index=True)
    AttemptedAt = Column(DateTime, nullable=False, default=datetime.utcnow)
+
+
+class Review(Base):
+   __tablename__ = "Reviews"
+   ID = Column(Integer, primary_key=True, index=True)
+   UserID = Column(Integer, ForeignKey("Users.ID", ondelete="CASCADE"), nullable=False)
+   ProductID = Column(Integer, ForeignKey("Products.ID", ondelete="CASCADE"), nullable=False)
+   OrderID = Column(Integer, ForeignKey("Orders.ID", ondelete="CASCADE"), nullable=False)
+   Rating = Column(Integer, nullable=False)  # 1-5 stars
+   Comment = Column(String(1000), default="")
+   CreatedAt = Column(DateTime, default=datetime.utcnow)
+   User = relationship("User")
+   Product = relationship("Product")
+   Order = relationship("Order")
+
+
+class Wishlist(Base):
+   __tablename__ = "Wishlists"
+   ID = Column(Integer, primary_key=True, index=True)
+   UserID = Column(Integer, ForeignKey("Users.ID", ondelete="CASCADE"), nullable=False)
+   ProductID = Column(Integer, ForeignKey("Products.ID", ondelete="CASCADE"), nullable=False)
+   CreatedAt = Column(DateTime, default=datetime.utcnow)
+   User = relationship("User")
+   Product = relationship("Product")

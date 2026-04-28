@@ -264,12 +264,12 @@ export default function AdminOrdersPage() {
                       <div className="space-y-3">
                         <div className="p-3 bg-amber-50 border border-amber-200 rounded-lg">
                           <p className="text-sm text-amber-800 font-medium">⏳ UPI Payment Verification Required</p>
-                          <p className="text-xs text-amber-600 mt-1">Apne UPI app (PhonePe/GPay/Paytm) mein check karo ki ₹{Number(order.TotalAmount).toLocaleString("en-IN")} ka payment aaya hai ya nahi.</p>
+                          <p className="text-xs text-amber-600 mt-1">Check your UPI app (PhonePe/GPay/Paytm) to verify if the payment of ₹{Number(order.TotalAmount).toLocaleString("en-IN")} has been received.</p>
                           {order.PaymentRef && (
                             <div className="mt-2 p-2 bg-white border border-amber-300 rounded">
                               <p className="text-xs text-gray-500">Customer ka UTR / Transaction ID:</p>
                               <p className="font-mono font-bold text-lg text-gray-900 tracking-wider">{order.PaymentRef}</p>
-                              <p className="text-xs text-gray-400 mt-1">👆 Yeh number apne UPI app mein search karo</p>
+                              <p className="text-xs text-gray-400 mt-1">👆 Search this number in your UPI app</p>
                             </div>
                           )}
                         </div>

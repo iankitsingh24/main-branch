@@ -8,7 +8,7 @@ const AuthContext = createContext();
 function getTokenExpiry(token) {
   try {
     const payload = JSON.parse(atob(token.split(".")[1]));
-    return payload.exp ? payload.exp * 1000 : null; // ms mein convert
+    return payload.exp ? payload.exp * 1000 : null; // convert to ms
   } catch {
     return null;
   }
@@ -34,7 +34,7 @@ export function AuthProvider({ children }) {
     setFullName("");
   }, []);
 
-  // Token expire hone se 10 sec pehle auto-logout schedule karo
+  // Schedule auto-logout 10 seconds before token expires
   const scheduleAutoLogout = useCallback((jwt) => {
     if (logoutTimerRef.current) clearTimeout(logoutTimerRef.current);
     const expiry = getTokenExpiry(jwt);

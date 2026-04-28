@@ -137,7 +137,7 @@ export default function ContactPage() {
                 <span className="text-2xl">📧</span>
                 <div>
                   <p className="font-medium text-gray-900">Email</p>
-                  <p className="text-sm text-gray-500">support@ankitstore.com</p>
+                  <p className="text-sm text-gray-500">myapnastoresupport@gmail.com</p>
                 </div>
               </div>
               <div className="flex items-start gap-4">

@@ -46,7 +46,13 @@ params = urllib.parse.quote_plus(connection_string)
 
 DATABASE_URL = f"mssql+pyodbc:///?odbc_connect={params}"
 
-engine = create_engine(DATABASE_URL, pool_pre_ping=True)
+engine = create_engine(
+    DATABASE_URL,
+    pool_pre_ping=True,
+    pool_size=10,
+    max_overflow=20,
+    pool_recycle=1800,
+)
 
 SessionLocal = sessionmaker(
     autocommit=False,
