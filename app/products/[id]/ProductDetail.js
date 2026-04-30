@@ -24,6 +24,7 @@ export default function ProductDetail() {
   const [reviews, setReviews] = useState([]);
   const [reviewsLoading, setReviewsLoading] = useState(true);
   const [isWishlisted, setIsWishlisted] = useState(false);
+  const [selectedImage, setSelectedImage] = useState(0);
 
   const variants = product?.Variants || [];
   const availableSizes = [...new Set(variants.map((v) => v.Size))];
@@ -97,16 +98,40 @@ export default function ProductDetail() {
       </Link>
 
       <div className="mt-6 grid md:grid-cols-2 gap-10">
-        {/* Image */}
-        <div className="rounded-2xl overflow-hidden bg-gray-100 relative aspect-square">
-          <Image
-            src={product.ThumbnailURL}
-            alt={product.Name}
-            fill
-            sizes="(max-width: 768px) 100vw, 50vw"
-            className="object-cover"
-            priority
-          />
+        {/* Image Gallery */}
+        <div>
+          <div className="rounded-2xl overflow-hidden bg-gray-100 relative aspect-square">
+            <Image
+              src={product.Images && product.Images.length > 0 ? product.Images[selectedImage]?.ImageURL : product.ThumbnailURL}
+              alt={product.Name}
+              fill
+              sizes="(max-width: 768px) 100vw, 50vw"
+              className="object-cover"
+              priority
+            />
+          </div>
+          {/* Thumbnail strip */}
+          {product.Images && product.Images.length > 1 && (
+            <div className="flex gap-2 mt-3 overflow-x-auto pb-2">
+              {product.Images.map((img, idx) => (
+                <button
+                  key={img.ID}
+                  onClick={() => setSelectedImage(idx)}
+                  className={`relative w-16 h-16 rounded-lg overflow-hidden flex-shrink-0 border-2 transition-all ${
+                    selectedImage === idx ? "border-purple-600 ring-2 ring-purple-200" : "border-gray-200 hover:border-gray-400"
+                  }`}
+                >
+                  <Image
+                    src={img.ImageURL}
+                    alt={`${product.Name} - ${idx + 1}`}
+                    fill
+                    sizes="64px"
+                    className="object-cover"
+                  />
+                </button>
+              ))}
+            </div>
+          )}
         </div>
 
         {/* Details */}

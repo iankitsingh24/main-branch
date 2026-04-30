@@ -13,6 +13,16 @@ class Product(Base):
    Gender = Column(String(20), default="Unisex")
    ThumbnailURL = Column(String(500))
    Variants = relationship("ProductVariant", back_populates="Product", cascade="all, delete-orphan")
+   Images = relationship("ProductImage", back_populates="Product", cascade="all, delete-orphan")
+
+
+class ProductImage(Base):
+   __tablename__ = "ProductImages"
+   ID = Column(Integer, primary_key=True, index=True)
+   ProductID = Column(Integer, ForeignKey("Products.ID", ondelete="CASCADE"), nullable=False)
+   ImageURL = Column(String(500), nullable=False)
+   SortOrder = Column(Integer, default=0)
+   Product = relationship("Product", back_populates="Images")
 
 
 class ProductVariant(Base):

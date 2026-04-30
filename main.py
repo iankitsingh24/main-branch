@@ -13,6 +13,7 @@ import models
 models.Base.metadata.create_all(bind=engine)
 
 from fastapi import Form, UploadFile, File, HTTPException
+from typing import List
 from azure.storage.blob import ContainerClient
 import uuid
 import smtplib
@@ -41,7 +42,7 @@ def validate_password(password: str):
 # ===== GMAIL SMTP CONFIG =====
 GMAIL_EMAIL = os.getenv("GMAIL_EMAIL")
 GMAIL_APP_PASSWORD = os.getenv("GMAIL_APP_PASSWORD")
-STORE_NAME = os.getenv("STORE_NAME", "AnkitStore")
+STORE_NAME = os.getenv("STORE_NAME", "ApnaStore")
 
 def send_email(to_email: str, subject: str, html_body: str):
     """Send email via Gmail SMTP"""
@@ -222,19 +223,20 @@ def product_to_dict(product):
        "Category": product.Category,
        "Gender": product.Gender or "Unisex",
        "ThumbnailURL": product.ThumbnailURL,
+       "Images": [{"ID": img.ID, "ImageURL": img.ImageURL, "SortOrder": img.SortOrder} for img in sorted(product.Images, key=lambda x: x.SortOrder)] if product.Images else [],
        "Variants": [{"ID": v.ID, "Size": v.Size, "Color": v.Color or "", "Stock": v.Stock or 0, "SKU": v.SKU or ""} for v in product.Variants],
        "Sizes": list(set(v.Size for v in product.Variants)),
    }
 
 @app.get("/api/products")
 def get_products(db: Session = Depends(get_db)):
-   products = db.query(models.Product).options(joinedload(models.Product.Variants)).all()
+   products = db.query(models.Product).options(joinedload(models.Product.Variants), joinedload(models.Product.Images)).all()
    data = [product_to_dict(p) for p in products]
    return JSONResponse(content=data, headers={"Cache-Control": "public, max-age=60, stale-while-revalidate=120"})
 
 @app.get("/api/products/{product_id}")
 def get_product(product_id: int, db: Session = Depends(get_db)):
-   product = db.query(models.Product).options(joinedload(models.Product.Variants)).filter(models.Product.ID == product_id).first()
+   product = db.query(models.Product).options(joinedload(models.Product.Variants), joinedload(models.Product.Images)).filter(models.Product.ID == product_id).first()
    if not product:
        raise HTTPException(status_code=404, detail="Product not found!")
    return product_to_dict(product)
@@ -258,7 +260,7 @@ async def add_product(
 
     stock_map: str = Form("{}"),
 
-    file: UploadFile = File(...),
+    files: List[UploadFile] = File(...),
 
     db: Session = Depends(get_db),
     current_user: models.User = Depends(get_current_user)
@@ -270,26 +272,29 @@ async def add_product(
 
     try:
 
-        # Validate file type and size
-        if file.content_type not in ALLOWED_IMAGE_TYPES:
-            raise HTTPException(status_code=400, detail="Only JPEG, PNG, GIF, and WebP images are allowed!")
-        contents = await file.read()
-        if len(contents) > MAX_UPLOAD_SIZE:
-            raise HTTPException(status_code=400, detail="File too large! Max 5 MB allowed.")
+        if len(files) > 10:
+            raise HTTPException(status_code=400, detail="Maximum 10 images allowed per product!")
 
-        # 1. Azure Blob par upload
+        uploaded_urls = []
+        for f in files:
+            # Validate file type and size
+            if f.content_type not in ALLOWED_IMAGE_TYPES:
+                raise HTTPException(status_code=400, detail=f"Only JPEG, PNG, GIF, and WebP images are allowed! Invalid: {f.filename}")
+            contents = await f.read()
+            if len(contents) > MAX_UPLOAD_SIZE:
+                raise HTTPException(status_code=400, detail=f"File too large! Max 5 MB allowed. File: {f.filename}")
 
-        file_extension = file.filename.split(".")[-1].lower()
-        if file_extension not in {"jpg", "jpeg", "png", "gif", "webp"}:
-            raise HTTPException(status_code=400, detail="Invalid file extension!")
+            file_extension = f.filename.split(".")[-1].lower()
+            if file_extension not in {"jpg", "jpeg", "png", "gif", "webp"}:
+                raise HTTPException(status_code=400, detail=f"Invalid file extension: {f.filename}")
 
-        unique_filename = f"{uuid.uuid4()}.{file_extension}"
+            unique_filename = f"{uuid.uuid4()}.{file_extension}"
+            blob_client = container_client.get_blob_client(unique_filename)
+            blob_client.upload_blob(contents, overwrite=True)
+            uploaded_urls.append(blob_client.url)
 
-        blob_client = container_client.get_blob_client(unique_filename)
-
-        blob_client.upload_blob(contents, overwrite=True)
-
-        image_url = blob_client.url
+        # First image is the thumbnail
+        thumbnail_url = uploaded_urls[0] if uploaded_urls else ""
 
         # 2. Save to database
 
@@ -305,7 +310,7 @@ async def add_product(
 
             Gender=gender,
 
-            ThumbnailURL=image_url,
+            ThumbnailURL=thumbnail_url,
 
         )
 
@@ -314,6 +319,12 @@ async def add_product(
         db.commit()
 
         db.refresh(new_product)
+
+        # Save all images to ProductImages table
+        for idx, url in enumerate(uploaded_urls):
+            img = models.ProductImage(ProductID=new_product.ID, ImageURL=url, SortOrder=idx)
+            db.add(img)
+        db.commit()
 
         # 3. Add variants
         if sizes:

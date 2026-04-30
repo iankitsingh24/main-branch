@@ -22,7 +22,7 @@ export default function AdminDashboard() {
   const [sizes, setSizes] = useState("");
   const [stockMap, setStockMap] = useState({});
   const [gender, setGender] = useState("Unisex");
-  const [file, setFile] = useState(null);
+  const [files, setFiles] = useState([]);
   const [submitting, setSubmitting] = useState(false);
   const [message, setMessage] = useState("");
 
@@ -85,7 +85,9 @@ export default function AdminDashboard() {
       formData.append("gender", gender);
       formData.append("sizes", sizes);
       formData.append("stock_map", JSON.stringify(stockMap));
-      formData.append("file", file);
+      for (let i = 0; i < files.length; i++) {
+        formData.append("files", files[i]);
+      }
 
       await axios.post(`${API_URL}/api/admin/add-product`, formData, {
         headers: {
@@ -102,7 +104,7 @@ export default function AdminDashboard() {
       setGender("Unisex");
       setSizes("");
       setStockMap({});
-      setFile(null);
+      setFiles([]);
       fetchProducts();
     } catch (err) {
       setMessage(err.response?.data?.detail || "Failed to add product!");
@@ -321,14 +323,18 @@ export default function AdminDashboard() {
           </div>
 
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">Image</label>
+            <label className="block text-sm font-medium text-gray-700 mb-1">Images (select multiple)</label>
             <input
               type="file"
               accept="image/*"
-              onChange={(e) => setFile(e.target.files[0])}
+              multiple
+              onChange={(e) => setFiles(Array.from(e.target.files))}
               required
               className="w-full px-4 py-3 rounded-lg border border-gray-300 file:mr-4 file:py-1 file:px-4 file:rounded-full file:border-0 file:bg-purple-50 file:text-purple-700 file:font-semibold file:text-sm"
             />
+            {files.length > 0 && (
+              <p className="text-xs text-gray-500 mt-1">{files.length} image(s) selected</p>
+            )}
           </div>
 
           <div className="md:col-span-2">

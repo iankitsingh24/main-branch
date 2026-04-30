@@ -279,8 +279,8 @@ export default function Home() {
                       </div>
 
                       {/* Products Grid */}
-                      <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4">
-                        {catProducts.map((product) => {
+                      <div className="product-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '0.5rem' }}>
+                        {catProducts.map((product, idx) => {
               const totalStock = product.Variants?.reduce((sum, v) => sum + (v.Stock || 0), 0) || 0;
               const isOutOfStock = product.Variants && product.Variants.length > 0 && totalStock === 0;
               const isLowStock = !isOutOfStock && totalStock > 0 && totalStock <= 5;
@@ -308,7 +308,8 @@ export default function Home() {
                       fill
                       sizes="(max-width: 640px) 50vw, (max-width: 768px) 33vw, 20vw"
                       className={`object-contain transition-transform duration-300 ${isOutOfStock ? "grayscale" : "group-hover:scale-110"}`}
-                      loading="lazy"
+                      loading={idx < 4 ? "eager" : "lazy"}
+                      priority={idx < 4}
                     />
                     {isOutOfStock && (
                       <div className="absolute inset-0 bg-black/30 flex items-center justify-center rounded">

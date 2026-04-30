@@ -4,6 +4,12 @@ import Footer from '../components/Footer';
 import { AuthProvider } from '../context/AuthContext';
 import { CartProvider } from '../context/CartContext';
 
+export const viewport = {
+  width: 'device-width',
+  initialScale: 1,
+  maximumScale: 1,
+};
+
 export const metadata = {
   title: {
     default: 'Apna Store — Shop Quality Products Online',
